@@ -47,6 +47,11 @@ def _load_quarantine_canonical(device: Device) -> mf.Manifest:
     return mf.parse(device.quarantine_canonical_json)
 
 
+def get_quarantine_canonical(device: Device) -> mf.Manifest:
+    """Public read of the device's quarantine canonical manifest."""
+    return _load_quarantine_canonical(device)
+
+
 def _save_quarantine_canonical(device: Device, manifest: mf.Manifest) -> None:
     """Persist the device-specific quarantine canonical manifest. Caller must commit."""
     device.quarantine_canonical_json = mf.serialize(manifest).decode()

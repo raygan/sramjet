@@ -3,7 +3,9 @@
 Based on RetroArch source analysis (network/cloud_sync/webdav.c,
 tasks/task_cloudsync.c):
 
-  - Verbs used: OPTIONS, GET, PUT, DELETE, MKCOL, MOVE
+  - Verbs used: OPTIONS, GET, PUT, DELETE, MKCOL, MOVE, COPY
+  - COPY backs up the server's copy before each upload (RetroArch 2026-09+,
+    skipped when destructive sync is on). A failed COPY aborts the upload.
   - PROPFIND is NOT used — no XML/directory listing needed
   - Manifest filename: manifest.server
   - 404 on GET = success (file not found)
@@ -32,6 +34,7 @@ from app.sync.engine import (
 )
 from app.sync.quarantine import (
     build_hybrid_manifest,
+    get_quarantine_canonical,
     get_quarantine,
     handle_quarantined_delete,
     handle_quarantined_upload,
@@ -67,7 +70,7 @@ async def webdav_options(
     await db.commit()
     return Response(
         status_code=200,
-        headers={"DAV": "1", "Allow": "OPTIONS, GET, PUT, DELETE, MKCOL, MOVE"},
+        headers={"DAV": "1", "Allow": "OPTIONS, GET, PUT, DELETE, MKCOL, MOVE, COPY"},
     )
 
 
@@ -237,3 +240,34 @@ async def webdav_move(
         await handle_file_delete(db, device, path, sync_event)
     await db.commit()
     return Response(status_code=201)
+
+
+# ─── COPY — pre-upload backup (RetroArch non-destructive mode) ────────────────
+#
+# Before replacing a file, RetroArch COPYs the server's copy to
+# deleted/<path>-<timestamp> and aborts the upload unless the COPY returns
+# 2xx or 404. SRAMjet already keeps every version in history, so no copy is
+# made: answer 204 if the file exists, 404 if there is nothing to back up.
+
+
+@router.api_route("/{path:path}", methods=["COPY"])
+async def webdav_copy(
+    device_name: str,
+    path: str,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    if _is_manifest(path):
+        return Response(status_code=204)
+
+    device, _ = await get_or_create_device(db, device_name)
+    await db.commit()
+
+    if is_quarantined(device, path):
+        manifest = get_quarantine_canonical(device)
+    else:
+        manifest = mf.load_canonical(app.config.CANONICAL_MANIFEST)
+
+    file_hash = mf.to_dict(manifest).get(path)
+    if file_hash is None or mf.is_deleted(file_hash):
+        return Response(status_code=404)
+    return Response(status_code=204)
