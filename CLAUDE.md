@@ -78,6 +78,18 @@ Each device has a `last_fetched_manifest.json` in `devices/{name}/` tracking the
 - Stale re-upload: device is uploading what it already had → ignore silently
 - Conflict: both device and another device made independent changes → last-write-wins
 
+### Case-insensitive paths
+
+RetroArch's per-core folder is named after the core (`saves/mGBA/`), but `runloop.c` only creates it if `path_is_directory()` says it is missing. On case-insensitive storage (Android shared storage, macOS, Windows) an existing `saves/mgba/` satisfies that check, the core writes into it, and Cloud Sync reports the folder's real on-disk spelling. Two spellings on the server then map to one file on such a device: downloads collide on the same `.rafetching` temp file and RetroArch reports files as deleted.
+
+SRAMjet keeps one spelling per path (the first one uploaded) and records other spellings as per-device aliases in `Device.path_aliases_json` (see `app/sync/paths.py`):
+- Every WebDAV verb maps the device's path to the canonical spelling. PUT, DELETE and MOVE record new aliases; GET and COPY only resolve.
+- The served manifest is rewritten into the device's spelling, and deleted entries whose path equals a live entry's in another case are dropped (on a case-insensitive device that "deletion" names the live file).
+- Folders are matched before filenames, so one folder alias covers files other devices add later.
+- Collisions already in the canonical (from before aliasing) are listed in a warning on the Files page and logged on manifest GET. Aliases are shown on the Devices page.
+
+Limitation: on a device's very first sync against a server that already has the other spelling, RetroArch sees both paths before any alias exists, so that one sync may still fetch the server's copy (RetroArch keeps the local one in `cloud_backups/`). Later syncs converge.
+
 ### Per-device quarantine
 
 Saves or states can be quarantined per device (e.g. for incompatible emulator cores). Quarantined files go to a device-specific `quarantine_canonical.json` and are invisible to other devices. The main canonical is untouched. See `app/sync/quarantine.py`.
@@ -144,6 +156,7 @@ app/
     engine.py        — core sync logic: last-write-wins, versioning, canonical updates
     events.py        — sync event lifecycle (open/close/record)
     quarantine.py    — per-device directory quarantine
+    paths.py         — case-insensitive path aliases and collision detection
   webdav/
     router.py        — FastAPI router: OPTIONS, GET, PUT, DELETE, MKCOL, MOVE, COPY
   api/

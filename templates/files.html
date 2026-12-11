@@ -41,6 +41,15 @@
 {% endmacro %}
 
 {% block content %}
+{% if case_collisions %}
+<div class="mb-4 rounded border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+  <p class="font-medium">Paths that differ only in capitalization</p>
+  <p class="mt-1">Android, macOS and Windows treat these as the same folder or file, so devices on them can lose track of saves. Keep one spelling: move or revert the files you want under it, then delete the other.</p>
+  <ul class="mt-2 font-mono text-xs space-y-0.5">
+    {% for group in case_collisions %}<li>{{ group | join("  ·  ") }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
 <div class="flex justify-between items-center mb-4 gap-2 flex-wrap">
   <h1 class="text-2xl font-bold">Canonical File Store</h1>
   <div class="flex gap-2">
