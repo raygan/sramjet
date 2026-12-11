@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Device
 from app.sync.engine import clear_force_accept, is_force_accept, set_force_accept
+from app.sync.paths import load_aliases
 from app.sync.quarantine import get_quarantine, set_quarantine
 from app.dashboard.templates import templates
 
@@ -20,6 +21,7 @@ async def dashboard_devices(request: Request, db: AsyncSession = Depends(get_db)
     devices = result.scalars().all()
     force_accept_flags = {d.name: is_force_accept(d) for d in devices}
     quarantine_flags = {d.name: get_quarantine(d) for d in devices}
+    path_aliases = {d.name: load_aliases(d) for d in devices}
 
     return templates.TemplateResponse(
         request, "devices.html",
@@ -27,6 +29,7 @@ async def dashboard_devices(request: Request, db: AsyncSession = Depends(get_db)
             "devices": devices,
             "force_accept_flags": force_accept_flags,
             "quarantine_flags": quarantine_flags,
+            "path_aliases": path_aliases,
         },
     )
 

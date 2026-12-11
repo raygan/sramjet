@@ -16,6 +16,7 @@ A self-hosted sync server for RetroArch's Cloud Sync. Point RetroArch at SRAMjet
 - Full version history with configurable retention limits per file category (saves, states, system, thumbnails)
 - File-level revert to any previous version from the dashboard
 - Per-device quarantine to isolate saves or states to a single device (useful for incompatible emulator cores)
+- Case-insensitive path matching: `saves/mgba/` on one device and `saves/mGBA/` on another sync as the same folder, with a dashboard warning for any older duplicates
 
 **Dashboard**
 - A full visual interface to your saves: browse games with boxart, see version history over time, revert any file to a previous version, and monitor sync activity across devices

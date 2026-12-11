@@ -14,6 +14,9 @@ tasks/task_cloudsync.c):
   - PUT manifest.server = sync end — closes the SyncEvent
   - GET manifest.server records what canonical the device has seen,
     enabling clean-advance vs. conflict detection on subsequent uploads.
+  - Paths are matched case-insensitively against the server's spelling and
+    mapped per device (app/sync/paths.py), so `saves/mgba/` on one device and
+    `saves/mGBA/` on another are the same folder.
 """
 
 import logging
@@ -41,6 +44,7 @@ from app.sync.quarantine import (
     is_quarantined,
 )
 from app.sync.events import get_open_event, get_or_create_device, open_sync_event
+from app.sync import paths
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,6 +58,27 @@ MANIFEST_FILENAME = "manifest.server"
 
 def _is_manifest(path: str) -> bool:
     return path.strip("/") == MANIFEST_FILENAME
+
+
+def _device_view(device: Device) -> mf.Manifest:
+    """The canonical manifest as this device sees it (before case mapping)."""
+    if any(get_quarantine(device).values()):
+        return build_hybrid_manifest(device)
+    return mf.load_canonical(app.config.CANONICAL_MANIFEST)
+
+
+def _canonical_path(device: Device, path: str, persist: bool) -> str:
+    """Map a device's path to the server's spelling of it.
+
+    With persist, a newly learned alias is saved on the device (the caller
+    commits). Reads resolve without recording anything.
+    """
+    aliases = paths.load_aliases(device)
+    canonical, new_aliases = paths.to_canonical(path, aliases, _device_view(device))
+    if persist and new_aliases != aliases:
+        paths.save_aliases(device, new_aliases)
+        log.info("device=%s now maps %s -> %s", device.name, path, canonical)
+    return canonical
 
 
 # ─── OPTIONS — sync begin ─────────────────────────────────────────────────────
@@ -86,6 +111,9 @@ async def webdav_get(
     if _is_manifest(path):
         return await _serve_manifest(device_name, db)
 
+    device, _ = await get_or_create_device(db, device_name)
+    path = _canonical_path(device, path, persist=False)
+
     canonical = mf.load_canonical(app.config.CANONICAL_MANIFEST)
     canonical_dict = mf.to_dict(canonical)
 
@@ -100,7 +128,6 @@ async def webdav_get(
     if data is None:
         return Response(status_code=404)
 
-    device, _ = await get_or_create_device(db, device_name)
     sync_event = await get_open_event(db, device.id)
     if sync_event is None:
         sync_event = await open_sync_event(db, device)
@@ -131,6 +158,13 @@ async def _serve_manifest(device_name: str, db: AsyncSession) -> Response:
     if not canonical:
         return Response(status_code=404)
 
+    collisions = paths.find_case_collisions(canonical)
+    if collisions:
+        log.warning(
+            "canonical has paths differing only in case (merge them in the dashboard): %s",
+            "; ".join(" / ".join(g) for g in collisions),
+        )
+
     # Seed fetch tracking on first contact so uploads made after the initial
     # download are treated as clean advances, not conflicts.
     count_result = await db.execute(
@@ -140,7 +174,8 @@ async def _serve_manifest(device_name: str, db: AsyncSession) -> Response:
         await save_last_fetched_manifest(db, device.id, canonical)
         await db.commit()
 
-    return Response(content=mf.serialize(canonical), media_type="application/json")
+    served = paths.to_device_manifest(canonical, paths.load_aliases(device))
+    return Response(content=mf.serialize(served), media_type="application/json")
 
 
 # ─── PUT — upload file or manifest ───────────────────────────────────────────
@@ -165,6 +200,7 @@ async def webdav_put(
     if _is_manifest(path):
         return await _put_manifest(db, device, data)
 
+    path = _canonical_path(device, path, persist=True)
     sync_event = await get_open_event(db, device.id)
     if sync_event is None:
         sync_event = await open_sync_event(db, device)
@@ -200,6 +236,7 @@ async def webdav_delete(
         return Response(status_code=403)
 
     device, _ = await get_or_create_device(db, device_name)
+    path = _canonical_path(device, path, persist=True)
     sync_event = await get_open_event(db, device.id)
     if sync_event is None:
         sync_event = await open_sync_event(db, device)
@@ -230,6 +267,7 @@ async def webdav_move(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     device, _ = await get_or_create_device(db, device_name)
+    path = _canonical_path(device, path, persist=True)
     sync_event = await get_open_event(db, device.id)
     if sync_event is None:
         sync_event = await open_sync_event(db, device)
@@ -261,6 +299,7 @@ async def webdav_copy(
 
     device, _ = await get_or_create_device(db, device_name)
     await db.commit()
+    path = _canonical_path(device, path, persist=False)
 
     if is_quarantined(device, path):
         manifest = get_quarantine_canonical(device)

@@ -12,6 +12,7 @@ import app.config
 from app import manifest as mf
 from app.database import get_db
 from app.models import Device, SyncEventFile, Version
+from app.sync.paths import find_case_collisions
 from app.sync.purge import purge_paths, tombstone_paths, trashed_paths
 from app.dashboard.templates import templates
 
@@ -52,7 +53,12 @@ async def dashboard_files(request: Request):
         })
 
     return templates.TemplateResponse(
-        request, "files.html", context={"dirs": dirs, "trash_count": trash_count}
+        request, "files.html",
+        context={
+            "dirs": dirs,
+            "trash_count": trash_count,
+            "case_collisions": find_case_collisions(canonical),
+        },
     )
 
 

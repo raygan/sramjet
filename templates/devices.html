@@ -27,6 +27,13 @@
     </div>
   </div>
   <div class="text-xs text-gray-400 dark:text-gray-500 mt-1 mb-3">First seen: {{ device.first_seen.strftime('%Y-%m-%d %H:%M') }}</div>
+  {% set aliases = path_aliases[device.name] %}
+  {% if aliases %}
+  <div class="text-xs text-gray-500 dark:text-gray-400 -mt-2 mb-3">
+    Spelled differently on this device (mapped automatically):
+    {% for dev, canon in aliases.items() %}<span class="font-mono">{{ dev }} → {{ canon }}</span>{% if not loop.last %}, {% endif %}{% endfor %}
+  </div>
+  {% endif %}
   <div class="flex gap-2 flex-wrap items-center">
     {% if trusted %}
     <form method="post" action="/devices/{{ device.name }}/cancel-force-accept">

@@ -26,6 +26,10 @@ class Device(Base):
     # None when nothing has been quarantined yet.
     quarantine_canonical_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # JSON {device_prefix: canonical_prefix} for paths this device spells in a
+    # different case than the server (see app/sync/paths.py). None = no aliases.
+    path_aliases_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     sync_events: Mapped[list["SyncEvent"]] = relationship(back_populates="device")
     file_fetches: Mapped[list["DeviceFileFetch"]] = relationship(back_populates="device")
 
