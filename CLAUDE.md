@@ -20,6 +20,7 @@ Source files read: `network/cloud_sync/webdav.c`, `tasks/task_cloudsync.c`, `net
 | DELETE | Delete files (if destructive mode enabled) |
 | MKCOL | Create directories recursively before upload |
 | MOVE | Move deleted files to `deleted/` (if non-destructive mode) |
+| COPY | Back up the server's copy to `deleted/<path>-<yymmdd-hhmmss>` before each upload (non-destructive mode, RetroArch 2026-09+). Anything but 2xx or 404 aborts the upload. SRAMjet makes no copy (history already covers it): 204 if the file exists, 404 if not |
 
 **PROPFIND is NOT used.** RetroArch does not do directory listing via WebDAV. It builds the file list from local disk and the manifest. No XML parsing needed.
 
@@ -37,7 +38,7 @@ Source files read: `network/cloud_sync/webdav.c`, `tasks/task_cloudsync.c`, `net
 |---|---|
 | 200–299 | Success for all verbs |
 | 404 | Success for GET (file doesn't exist on server) |
-| 405 | Success for MKCOL (directory already exists) |
+| 405 | Success for MKCOL (directory already exists) — only if the OPTIONS response carried `DAV:` or a WebDAV method in `Allow` |
 | 401 | Triggers auth re-negotiation |
 
 ### Sync Flow (in order)
@@ -46,7 +47,7 @@ Source files read: `network/cloud_sync/webdav.c`, `tasks/task_cloudsync.c`, `net
 2. **GET** `manifest.server` — fetch canonical manifest (404 = first sync, fine)
 3. *(RetroArch diffs local vs server vs disk)*
 4. **MKCOL** for any missing directories (405 = already exists, fine)
-5. **GET/PUT/DELETE/MOVE** individual files (up to 4 concurrent)
+5. **GET/PUT/DELETE/MOVE** individual files (up to 4 concurrent); in non-destructive mode each PUT is preceded by MKCOL `deleted/<dir>/` and a COPY
 6. **PUT** `manifest.server` — final step
 
 ### Ignored Files
@@ -144,7 +145,7 @@ app/
     events.py        — sync event lifecycle (open/close/record)
     quarantine.py    — per-device directory quarantine
   webdav/
-    router.py        — FastAPI router: OPTIONS, GET, PUT, DELETE, MKCOL, MOVE
+    router.py        — FastAPI router: OPTIONS, GET, PUT, DELETE, MKCOL, MOVE, COPY
   api/
     router.py        — FastAPI router: REST API (blob serving, ZIP download, health)
   dashboard/
